@@ -1,10 +1,10 @@
+require('dotenv').config();
 const express = require('express');
 const fs = require('fs');
 const path = require('path');
 const db = require('./db'); // Importa o cliente Turso
 const app = express();
 const PORT = 3000;
-
 app.use(express.json());
 
 const convertImageToBase64 = (filePath) => {
