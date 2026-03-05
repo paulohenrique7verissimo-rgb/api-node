@@ -1,13 +1,12 @@
 const express = require('express');
 const fs = require('fs');
 const path = require('path');
-const db = require('./db'); // Importa a conexão
+const db = require('./db'); // Importa o cliente Turso
 const app = express();
 const PORT = 3000;
 
 app.use(express.json());
 
-// Função auxiliar (mantive igual para converter foto)
 const convertImageToBase64 = (filePath) => {
   try {
     const fullPath = path.isAbsolute(filePath) ? filePath : path.join(__dirname, filePath);
@@ -18,76 +17,106 @@ const convertImageToBase64 = (filePath) => {
   }
 };
 
-// POST - Login
-app.post('/login', (req, res) => {
-  const { email, senha } = req.body;
-  const usuario = db.prepare('SELECT * FROM alunos WHERE email = ? AND senha = ?').get(email, senha);
-  
-  if (usuario) res.status(200).json(usuario);
-  else res.status(404).json({ message: 'Usuário não encontrado ou senha incorreta' });
-});
-
-// GET - Lista Alunos
-app.get('/alunos', (req, res) => {
-  const alunos = db.prepare('SELECT * FROM alunos').all();
-  res.status(200).json(alunos);
-});
-
-// POST - Adicionar aluno
-app.post('/alunos', (req, res) => {
-  const { nome_completo, email, senha, curso, foto } = req.body;
-  const insert = db.prepare('INSERT INTO alunos (nome_completo, email, senha, curso, foto) VALUES (?, ?, ?, ?, ?)');
-  const info = insert.run(nome_completo, email, senha, curso, foto);
-  
-  res.status(201).json({ message: 'Aluno adicionado', id: info.lastInsertRowid });
-});
-
-// PUT - Atualizar aluno
-app.put('/alunos/:id', (req, res) => {
-  const { id } = req.params;
-  const { nome_completo, email, senha, curso, foto } = req.body;
-  
-  const update = db.prepare('UPDATE alunos SET nome_completo=?, email=?, senha=?, curso=?, foto=? WHERE id=?');
-  const result = update.run(nome_completo, email, senha, curso, foto, id);
-  
-  if (result.changes > 0) res.status(200).json({ message: 'Atualizado com sucesso' });
-  else res.status(404).json({ message: 'Aluno não encontrado' });
-});
-
-// GET - Disciplinas por curso do aluno
-app.get('/disciplinas-usuario/:id', (req, res) => {
-  const aluno = db.prepare('SELECT curso FROM alunos WHERE id = ?').get(req.params.id);
-  
-  if (aluno) {
-    const curso = db.prepare('SELECT disciplinas FROM cursos WHERE nome_curso = ?').get(aluno.curso);
-    if (curso) res.status(200).json(JSON.parse(curso.disciplinas));
-    else res.status(404).json({ message: 'Curso não encontrado' });
-  } else {
-    res.status(404).json({ message: 'Aluno não encontrado' });
+// POST - Login (Adicionado async/await)
+app.post('/login', async (req, res) => {
+  try {
+    const { email, senha } = req.body;
+    const rs = await db.execute({
+      sql: 'SELECT * FROM alunos WHERE email = ? AND senha = ?',
+      args: [email, senha]
+    });
+    
+    if (rs.rows.length > 0) res.status(200).json(rs.rows[0]);
+    else res.status(404).json({ message: 'Usuário não encontrado ou senha incorreta' });
+  } catch (error) {
+    res.status(500).json({ error: error.message });
   }
 });
 
-// GET - Ranking Top 10 do curso
-app.get('/ranking-top10/:id', (req, res) => {
-  const aluno = db.prepare('SELECT curso FROM alunos WHERE id = ?').get(req.params.id);
-  
-  if (aluno) {
-    // Busca ranking dos alunos do mesmo curso
-    const ranking = db.prepare(`
-      SELECT r.*, a.foto FROM ranking r
-      JOIN alunos a ON r.aluno = a.nome_completo
-      WHERE a.curso = ?
-      ORDER BY r.pontos DESC LIMIT 10
-    `).all(aluno.curso);
+// GET - Lista Alunos
+app.get('/alunos', async (req, res) => {
+  try {
+    const rs = await db.execute('SELECT * FROM alunos');
+    res.status(200).json(rs.rows);
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
 
-    // Converte fotos
-    ranking.forEach(item => {
-      item.foto = convertImageToBase64(item.foto);
+// POST - Adicionar aluno
+app.post('/alunos', async (req, res) => {
+  try {
+    const { nome_completo, email, senha, curso, foto } = req.body;
+    const rs = await db.execute({
+      sql: 'INSERT INTO alunos (nome_completo, email, senha, curso, foto) VALUES (?, ?, ?, ?, ?)',
+      args: [nome_completo, email, senha, curso, foto]
     });
+    res.status(201).json({ message: 'Aluno adicionado', id: rs.lastInsertRowid });
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
 
-    res.status(200).json(ranking);
-  } else {
-    res.status(404).json({ message: 'Aluno não encontrado' });
+// PUT - Atualizar aluno
+app.put('/alunos/:id', async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { nome_completo, email, senha, curso, foto } = req.body;
+    const rs = await db.execute({
+      sql: 'UPDATE alunos SET nome_completo=?, email=?, senha=?, curso=?, foto=? WHERE id=?',
+      args: [nome_completo, email, senha, curso, foto, id]
+    });
+    
+    if (rs.rowsAffected > 0) res.status(200).json({ message: 'Atualizado com sucesso' });
+    else res.status(404).json({ message: 'Aluno não encontrado' });
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+// GET - Disciplinas por curso
+app.get('/disciplinas-usuario/:id', async (req, res) => {
+  try {
+    const rsAluno = await db.execute({ sql: 'SELECT curso FROM alunos WHERE id = ?', args: [req.params.id] });
+    
+    if (rsAluno.rows.length > 0) {
+      const cursoNome = rsAluno.rows[0].curso;
+      const rsCurso = await db.execute({ sql: 'SELECT disciplinas FROM cursos WHERE nome_curso = ?', args: [cursoNome] });
+      
+      if (rsCurso.rows.length > 0) res.status(200).json(JSON.parse(rsCurso.rows[0].disciplinas));
+      else res.status(404).json({ message: 'Curso não encontrado' });
+    } else {
+      res.status(404).json({ message: 'Aluno não encontrado' });
+    }
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+// GET - Ranking Top 10
+app.get('/ranking-top10/:id', async (req, res) => {
+  try {
+    const rsAluno = await db.execute({ sql: 'SELECT curso FROM alunos WHERE id = ?', args: [req.params.id] });
+    
+    if (rsAluno.rows.length > 0) {
+      const curso = rsAluno.rows[0].curso;
+      const rsRanking = await db.execute({
+        sql: `SELECT r.*, a.foto FROM ranking r
+              JOIN alunos a ON r.aluno = a.nome_completo
+              WHERE a.curso = ?
+              ORDER BY r.pontos DESC LIMIT 10`,
+        args: [curso]
+      });
+
+      const ranking = rsRanking.rows;
+      ranking.forEach(item => { item.foto = convertImageToBase64(item.foto); });
+
+      res.status(200).json(ranking);
+    } else {
+      res.status(404).json({ message: 'Aluno não encontrado' });
+    }
+  } catch (error) {
+    res.status(500).json({ error: error.message });
   }
 });
 

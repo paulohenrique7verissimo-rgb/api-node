@@ -1,35 +1,20 @@
-// db.js
-const Database = require('better-sqlite3');
-const path = require('path');
+const { createClient } = require('@libsql/client');
 
-// Agora sim: usamos a variável dbPath. 
-// Se DB_PATH existir (produção), usa ele. Se não, usa o arquivo local.
-const dbPath = process.env.DB_PATH || path.join(__dirname, 'escola.sqlite');
+// Importante: No seu ambiente (Render), defina essas variáveis!
+const db = createClient({
+  url: process.env.TURSO_DATABASE_URL,
+  authToken: process.env.TURSO_AUTH_TOKEN,
+});
 
-const db = new Database(dbPath);
+// Essa função precisa ser chamada no início do app para garantir as tabelas
+async function initDb() {
+  await db.batch([
+    `CREATE TABLE IF NOT EXISTS alunos (id INTEGER PRIMARY KEY AUTOINCREMENT, nome_completo TEXT, email TEXT UNIQUE, senha TEXT, curso TEXT, foto TEXT)`,
+    `CREATE TABLE IF NOT EXISTS cursos (id INTEGER PRIMARY KEY AUTOINCREMENT, nome_curso TEXT UNIQUE, disciplinas TEXT)`,
+    `CREATE TABLE IF NOT EXISTS ranking (id INTEGER PRIMARY KEY AUTOINCREMENT, aluno TEXT, pontos INTEGER)`
+  ], 'write');
+}
 
-// Cria as tabelas se não existirem
-db.exec(`
-  CREATE TABLE IF NOT EXISTS alunos (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    nome_completo TEXT,
-    email TEXT UNIQUE,
-    senha TEXT,
-    curso TEXT,
-    foto TEXT
-  );
-  
-  CREATE TABLE IF NOT EXISTS cursos (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    nome_curso TEXT UNIQUE,
-    disciplinas TEXT 
-  );
-
-  CREATE TABLE IF NOT EXISTS ranking (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    aluno TEXT,
-    pontos INTEGER
-  );
-`);
+initDb().catch(console.error);
 
 module.exports = db;
